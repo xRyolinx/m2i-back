@@ -1,0 +1,116 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Product {
+  id          String               @id @default(uuid())
+  name        String
+  description String?
+  type        String               // ex: "Comprimé", "Crème"
+  template    TestMethodTemplate?
+  tests       ValidationTest[]
+  conversations ConversationMessage[]
+}
+
+model TestMethodTemplate {
+  id                String  @id @default(uuid())
+  productId         String  @unique
+  product           Product @relation(fields: [productId], references: [id])
+  
+  // Configuration de la Linéarité
+  linearitySettings Json // {level, rep}[]
+  
+  // Configuration de l'Exactitude
+  accuracySettings  Json // {level, rep}[]
+
+
+  preferredMethod   String @default("CAS_A") // "CAS_A" ou "CAS_B"
+}
+
+model ValidationTest {
+  id             String    @id @default(uuid())
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id])
+  
+  analystName    String
+  
+  // Optionnels : Remplis uniquement si Cas B (Standard Externe)
+  standardSignal Float?
+  standardConc   Float?
+  purityPercent  Float?
+  volumetricFlaskVolume Float?
+  additionalDilutionFactor Float?
+
+  labTemperature Float?
+  labHumidity    Float?
+  
+  // Suivi de l'optimisation
+  isOptimized      Boolean @default(false)
+  optimizationNote String? // Ex: "Réduction à n=1 sur niveaux intermédiaires"
+
+  entries             TestEntry[]
+  levelConcentrations TestLevelConcentration[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model TestEntry {
+  id              String         @id @default(uuid())
+  testId          String
+  test            ValidationTest @relation(fields: [testId], references: [id])
+  
+  type            EntryType      
+  levelPercentage Float
+  repetitionIndex Int
+  peWeight       Float?
+  signalYi        Float
+  
+  // Pour gérer plusieurs essais ou corrections
+  seriesIndex     Int            @default(1) 
+
+  @@index([testId, type, levelPercentage])
+}
+
+model TestLevelConcentration {
+  id                String         @id @default(uuid())
+  testId            String
+  test              ValidationTest @relation(fields: [testId], references: [id])
+  
+  type              EntryType
+  levelPercentage   Float
+  realConcentration Float?
+
+  @@unique([testId, type, levelPercentage])
+}
+
+enum EntryType {
+  PA              // Linéarité Principe Actif
+  PLACEBO_SPIKED  // Linéarité Placebo (sert aussi pour Exactitude Cas A)
+  ACCURACY_CAS_B  // Test d'exactitude dédié avec Standard Externe
+}
+
+model ConversationMessage {
+  id              String   @id @default(uuid())
+  productId       String?
+  product         Product?  @relation(fields: [productId], references: [id])
+  
+  role            String   // "user" ou "assistant"
+  content         String
+  proposalState   String?  // "pending", "accepted", "rejected"
+  
+  // Données du proposal si c'est une réponse d'optimisation
+  linearitySettings_optimized   Boolean?
+  linearitySettings_risk        String?
+  accuracySettings_optimized    Boolean?
+  accuracySettings_risk         String?
+  preferredMethod               String?
+  explication                   String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
